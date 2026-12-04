@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: grannies-recipes
-          image: ghcr.io/zorro769/CACA_Azure:latest
+          image: ghcr.io/zorro769/caca_azure:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 5000
