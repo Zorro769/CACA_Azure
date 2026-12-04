@@ -1,0 +1,52 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grannies-recipes-app
+  labels:
+    app: grannies-recipes-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grannies-recipes-app
+  template:
+    metadata:
+      labels:
+        app: grannies-recipes-app
+    spec:
+      containers:
+        - name: grannies-recipes
+          image: ghcr.io/zorro769/CACA_Azure:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+              name: http
+          env:
+            - name: PORT
+              value: "5000"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name:grannies-recipes-secret
+                  key: database-url
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grannies-recipes-service
+spec:
+  selector:
+    app: grannies-recipes-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5000
+  type: ClusterIP
