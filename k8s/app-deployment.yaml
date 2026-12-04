@@ -28,7 +28,7 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name:grannies-recipes-secret
+                  name: grannies-recipes-secret
                   key: database-url
           resources:
             requests:
