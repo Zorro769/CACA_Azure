@@ -1,74 +1,52 @@
 
-name: Build, Push and Deploy to Kubernetes
-
-on:
-  push:
-    branches:
-      - main
-
-jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
-
-    steps:
-      # 1. Checkout source code
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      # 2. Login to Azure Container Registry
-      - name: Log in to ACR
-        uses: azure/docker-login@v1
-        with:
-          login-server: cacaproject2.azurecr.io
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
-
-      # 3. Build Docker image
-      - name: Build Docker image
-        run: |
-          docker build \
-            -t cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }} \
-            -t cacaproject2.azurecr.io/wsb-lab2-app:latest \
-            .
-
-      # 4. Push Docker image to ACR
-      - name: Push Docker image
-        run: |
-          docker push cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
-          docker push cacaproject2.azurecr.io/wsb-lab2-app:latest
-
-      # 5. Configure Kubernetes access
-      - name: Set up kubectl
-        uses: azure/setup-kubectl@v4
-
-      # 6. Connect to Kubernetes cluster
-      - name: Set Kubernetes context
-        uses: azure/aks-set-context@v4
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-          cluster-name: ${{ secrets.AKS_CLUSTER_NAME }}
-          resource-group: ${{ secrets.AKS_RESOURCE_GROUP }}
-
-      # 7. Deploy PostgreSQL
-      - name: Deploy PostgreSQL
-        run: |
-          kubectl apply -f k8s/dbdeployment.yaml
-
-      # 8. Deploy application
-      - name: Deploy application
-        run: |
-          kubectl apply -f k8s/app-deployment.yaml
-
-      # 9. Update application image
-      - name: Update application image
-        run: |
-          kubectl set image deployment/pizzawsb-app \
-            pizzawsb-app=cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
-
-      # 10. Verify deployment
-      - name: Check deployment status
-        run: |
-          kubectl rollout status deployment/postgres --timeout=180s
-          kubectl rollout status deployment/pizzawsb-app --timeout=180s
-          kubectl get pods
-          kubectl get services
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grannies-recipes-app
+  labels:
+    app: grannies-recipes-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grannies-recipes-app
+  template:
+    metadata:
+      labels:
+        app: grannies-recipes-app
+    spec:
+      containers:
+        - name: grannies-recipes-app
+          image: cacaproject2.azurecr.io/wsb-lab2-app:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+              name: http
+          env:
+            - name: PORT
+              value: "5000"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: grannies-recipes-secret
+                  key: database-url
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grannies-recipes-service
+spec:
+  selector:
+    app: grannies-recipes-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5000
+  type: ClusterIP
