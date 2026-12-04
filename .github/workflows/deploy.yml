@@ -1,71 +1,30 @@
-
-name: Build and Deploy Grannies Recipes
+name: Build and Push Docker Image to GHCR
 
 on:
   push:
-    branches:
-      - main
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-  build-and-deploy:
+  build-and-push:
     runs-on: ubuntu-latest
-
     steps:
-      # Checkout repository
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Login to Azure Container Registry
-      - name: Login to ACR
-        uses: azure/docker-login@v1
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
         with:
-          login-server: cacaproject2.azurecr.io
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Build Docker image
-      - name: Build Docker image
-        run: |
-          docker build \
-            -t cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }} \
-            .
-
-      # Push Docker image
-      - name: Push Docker image
-        run: |
-          docker push cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
-
-      # Configure kubectl
-      - name: Set up kubectl
-        uses: azure/setup-kubectl@v4
-
-      # Connect to AKS
-      - name: Set Kubernetes context
-        uses: azure/aks-set-context@v4
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-          cluster-name: ${{ secrets.AKS_CLUSTER_NAME }}
-          resource-group: ${{ secrets.AKS_RESOURCE_GROUP }}
-
-      # Deploy PostgreSQL
-      - name: Deploy PostgreSQL
-        run: |
-          kubectl apply -f k8s/dbdeployment.yaml
-
-      # Deploy application
-      - name: Deploy Grannies Recipes
-        run: |
-          kubectl apply -f k8s/app-deployment.yaml
-
-      # Update application image
-      - name: Update application image
-        run: |
-          kubectl set image deployment/grannies-recipes-app \
-            grannies-recipes-app=cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
-
-      # Verify deployment
-      - name: Verify deployment
-        run: |
-          kubectl rollout status deployment/grannies-recipes-app --timeout=180s
-          kubectl get pods
-          kubectl get services
+          context: .
+          push: true
+          tags: ghcr.io/zorro769/caca_azure:latest
