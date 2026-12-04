@@ -1,27 +1,52 @@
-name: Build and Push to Azure Container Registry
 
-on:
-  push:
-    branches:
-      - main  # lub master
-
-jobs:
-  build-and-push:
-    runs-on: ubuntu-latest
-    steps:  
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      # 1. Logowanie do ACR (używa kluczy admina, działa bezbłędnie)
-      - name: Log in to ACR
-        uses: azure/docker-login@v1
-        with:
-          login-server: cacaproject2.azurecr.io
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
-
-      # 2. Budowanie i wysyłanie obrazu Docker do ACR
-      - name: Build and push Docker image
-        run: |
-          docker build -t cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }} .
-          docker push cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grannies-recipes-app
+  labels:
+    app: grannies-recipes-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grannies-recipes-app
+  template:
+    metadata:
+      labels:
+        app: grannies-recipes-app
+    spec:
+      containers:
+        - name: grannies-recipes-app
+          image: cacaproject2.azurecr.io/wsb-lab2-app:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+              name: http
+          env:
+            - name: PORT
+              value: "5000"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: grannies-recipes-secret
+                  key: database-url
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grannies-recipes-service
+spec:
+  selector:
+    app: grannies-recipes-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5000
+  type: ClusterIP
