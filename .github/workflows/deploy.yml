@@ -1,18 +1,21 @@
-name: Build and Push to Azure Container Registry
+
+name: Build, Push and Deploy to Kubernetes
 
 on:
   push:
     branches:
-      - main  # lub master
+      - main
 
 jobs:
-  build-and-push:
+  build-and-deploy:
     runs-on: ubuntu-latest
-    steps:  
+
+    steps:
+      # 1. Checkout source code
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 1. Logowanie do ACR (używa kluczy admina, działa bezbłędnie)
+      # 2. Login to Azure Container Registry
       - name: Log in to ACR
         uses: azure/docker-login@v1
         with:
@@ -20,8 +23,52 @@ jobs:
           username: ${{ secrets.REGISTRY_USERNAME }}
           password: ${{ secrets.REGISTRY_PASSWORD }}
 
-      # 2. Budowanie i wysyłanie obrazu Docker do ACR
-      - name: Build and push Docker image
+      # 3. Build Docker image
+      - name: Build Docker image
         run: |
-          docker build -t cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }} .
+          docker build \
+            -t cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }} \
+            -t cacaproject2.azurecr.io/wsb-lab2-app:latest \
+            .
+
+      # 4. Push Docker image to ACR
+      - name: Push Docker image
+        run: |
           docker push cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
+          docker push cacaproject2.azurecr.io/wsb-lab2-app:latest
+
+      # 5. Configure Kubernetes access
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+
+      # 6. Connect to Kubernetes cluster
+      - name: Set Kubernetes context
+        uses: azure/aks-set-context@v4
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          cluster-name: ${{ secrets.AKS_CLUSTER_NAME }}
+          resource-group: ${{ secrets.AKS_RESOURCE_GROUP }}
+
+      # 7. Deploy PostgreSQL
+      - name: Deploy PostgreSQL
+        run: |
+          kubectl apply -f k8s/dbdeployment.yaml
+
+      # 8. Deploy application
+      - name: Deploy application
+        run: |
+          kubectl apply -f k8s/app-deployment.yaml
+
+      # 9. Update application image
+      - name: Update application image
+        run: |
+          kubectl set image deployment/pizzawsb-app \
+            pizzawsb-app=cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
+
+      # 10. Verify deployment
+      - name: Check deployment status
+        run: |
+          kubectl rollout status deployment/postgres --timeout=180s
+          kubectl rollout status deployment/pizzawsb-app --timeout=180s
+          kubectl get pods
+          kubectl get services
