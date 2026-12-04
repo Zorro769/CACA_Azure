@@ -1,52 +1,71 @@
 
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: grannies-recipes-app
-  labels:
-    app: grannies-recipes-app
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: grannies-recipes-app
-  template:
-    metadata:
-      labels:
-        app: grannies-recipes-app
-    spec:
-      containers:
-        - name: grannies-recipes-app
-          image: cacaproject2.azurecr.io/wsb-lab2-app:latest
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 5000
-              name: http
-          env:
-            - name: PORT
-              value: "5000"
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: grannies-recipes-secret
-                  key: database-url
-          resources:
-            requests:
-              memory: "128Mi"
-              cpu: "100m"
-            limits:
-              memory: "512Mi"
-              cpu: "500m"
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: grannies-recipes-service
-spec:
-  selector:
-    app: grannies-recipes-app
-  ports:
-    - name: http
-      port: 80
-      targetPort: 5000
-  type: ClusterIP
+name: Build and Deploy Grannies Recipes
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Checkout repository
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Login to Azure Container Registry
+      - name: Login to ACR
+        uses: azure/docker-login@v1
+        with:
+          login-server: cacaproject2.azurecr.io
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      # Build Docker image
+      - name: Build Docker image
+        run: |
+          docker build \
+            -t cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }} \
+            .
+
+      # Push Docker image
+      - name: Push Docker image
+        run: |
+          docker push cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
+
+      # Configure kubectl
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+
+      # Connect to AKS
+      - name: Set Kubernetes context
+        uses: azure/aks-set-context@v4
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          cluster-name: ${{ secrets.AKS_CLUSTER_NAME }}
+          resource-group: ${{ secrets.AKS_RESOURCE_GROUP }}
+
+      # Deploy PostgreSQL
+      - name: Deploy PostgreSQL
+        run: |
+          kubectl apply -f k8s/dbdeployment.yaml
+
+      # Deploy application
+      - name: Deploy Grannies Recipes
+        run: |
+          kubectl apply -f k8s/app-deployment.yaml
+
+      # Update application image
+      - name: Update application image
+        run: |
+          kubectl set image deployment/grannies-recipes-app \
+            grannies-recipes-app=cacaproject2.azurecr.io/wsb-lab2-app:${{ github.sha }}
+
+      # Verify deployment
+      - name: Verify deployment
+        run: |
+          kubectl rollout status deployment/grannies-recipes-app --timeout=180s
+          kubectl get pods
+          kubectl get services
